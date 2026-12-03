@@ -272,6 +272,48 @@ def plot_centroid_distance_heatmap(
     return fig
 
 
+def plot_transforms_grid(
+    original_image: NDArray[np.uint8] | NDArray[np.floating],
+    transformed_images: dict[str, NDArray[np.float64]],
+    title: str = "So sánh ảnh gốc và sáu phép biến đổi bằng NumPy",
+) -> Figure:
+    """Plot the original image alongside all six NumPy-transformed outputs."""
+    panels: list[tuple[str, NDArray[np.floating], tuple[float, float]]] = [
+        ("Ảnh gốc (0–255)", np.asarray(original_image, dtype=np.float64), (0.0, 255.0)),
+        *[
+            (name, np.asarray(img, dtype=np.float64), (0.0, 1.0))
+            for name, img in transformed_images.items()
+        ],
+    ]
+    n_panels = len(panels)
+    n_cols = 4
+    n_rows = int(np.ceil(n_panels / n_cols))
+
+    fig, axes = plt.subplots(n_rows, n_cols, figsize=(3.4 * n_cols, 3.6 * n_rows))
+    axes_flat = np.atleast_1d(axes).ravel()
+
+    last_norm_im = None
+    for idx, (panel_title, img, (vmin, vmax)) in enumerate(panels):
+        ax = axes_flat[idx]
+        im = ax.imshow(img, cmap="gray", vmin=vmin, vmax=vmax)
+        if idx > 0:
+            last_norm_im = im
+        ax.set_title(f"{panel_title}\n({img.shape[0]}×{img.shape[1]} px)", fontsize=9.5, fontweight="bold")
+        ax.set_xlabel("Cột pixel (px)", fontsize=8)
+        ax.set_ylabel("Hàng pixel (px)", fontsize=8)
+        ax.tick_params(labelsize=7.5)
+
+    for idx in range(n_panels, len(axes_flat)):
+        axes_flat[idx].axis("off")
+
+    if last_norm_im is not None:
+        cbar = fig.colorbar(last_norm_im, ax=axes_flat.tolist(), shrink=0.82, pad=0.02)
+        cbar.set_label("Cường độ pixel chuẩn hóa [0, 1]", fontsize=9)
+
+    fig.suptitle(title, fontsize=13, fontweight="bold", y=0.99)
+    return fig
+
+
 __all__ = [
     "plot_centroid_distance_heatmap",
     "plot_class_pixel_stats_grid",
@@ -280,4 +322,5 @@ __all__ = [
     "plot_label_distribution",
     "plot_pixel_histogram",
     "plot_sample_grid",
+    "plot_transforms_grid",
 ]
