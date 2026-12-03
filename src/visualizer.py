@@ -314,12 +314,137 @@ def plot_transforms_grid(
     return fig
 
 
+def plot_pca_variance(
+    explained_ratio: NDArray[np.float64],
+    cumulative_ratio: NDArray[np.float64],
+    max_components: int | None = None,
+    title: str = "Tỷ lệ phương sai giải thích riêng lẻ và tích lũy theo số thành phần PCA",
+) -> Figure:
+    """Plot individual and cumulative explained variance ratio curves."""
+    limit = len(explained_ratio) if max_components is None else min(max_components, len(explained_ratio))
+    xs = np.arange(1, limit + 1)
+    ind_pct = explained_ratio[:limit] * 100.0
+    cum_pct = cumulative_ratio[:limit] * 100.0
+
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12, 4.6))
+
+    top_ind = min(50, limit)
+    ax1.plot(xs[:top_ind], ind_pct[:top_ind], marker="o", markersize=3, color="#1F77B4", label="Phương sai từng thành phần")
+    ax1.set_xlabel("Thành phần chính (PC)", fontsize=10)
+    ax1.set_ylabel("Phương sai giải thích (%)", fontsize=10)
+    ax1.set_title(f"Phương sai riêng ({top_ind} thành phần đầu)", fontsize=11, fontweight="bold")
+    ax1.grid(True, linestyle="--", alpha=0.4)
+    ax1.legend(loc="upper right")
+
+    ax2.plot(xs, cum_pct, color="#D95F02", linewidth=2.0, label="Phương sai tích lũy (%)")
+    for thresh, color in [(80.0, "#2CA02C"), (90.0, "#9467BD"), (95.0, "#E377C2")]:
+        ax2.axhline(thresh, linestyle="--", linewidth=1.0, color=color, alpha=0.8, label=f"Mốc {int(thresh)}%")
+    ax2.set_xlabel("Số lượng thành phần chính (k)", fontsize=10)
+    ax2.set_ylabel("Phương sai tích lũy (%)", fontsize=10)
+    ax2.set_ylim(0, 102)
+    ax2.set_title("Phương sai tích lũy", fontsize=11, fontweight="bold")
+    ax2.grid(True, linestyle="--", alpha=0.4)
+    ax2.legend(loc="lower right", fontsize=8.5)
+
+    fig.suptitle(title, fontsize=12.5, fontweight="bold", y=1.01)
+    fig.tight_layout()
+    return fig
+
+
+def plot_pca_scatter(
+    coords_2d: NDArray[np.float64],
+    labels: NDArray[np.integer],
+    explained_ratio: NDArray[np.float64],
+    class_names: dict[int, str] | None = None,
+    title: str = "Biểu đồ phân tán PC1–PC2 theo nhãn trang phục",
+) -> Figure:
+    """Plot a 2D scatter plot of PC1 vs PC2 colored by class label."""
+    names = CLASS_NAMES if class_names is None else class_names
+    fig, ax = plt.subplots(figsize=(9.5, 6.4))
+    cmap = plt.get_cmap("tab10")
+    unique_labels = sorted({int(v) for v in np.unique(labels)})
+
+    for idx, label in enumerate(unique_labels):
+        mask = labels == label
+        ax.scatter(
+            coords_2d[mask, 0],
+            coords_2d[mask, 1],
+            s=14,
+            alpha=0.65,
+            color=cmap(idx % 10),
+            label=f"{label}: {names.get(label, f'Class {label}')}",
+        )
+
+    pc1_pct = float(explained_ratio[0] * 100.0)
+    pc2_pct = float(explained_ratio[1] * 100.0) if len(explained_ratio) > 1 else 0.0
+    ax.set_xlabel(f"PC1 ({pc1_pct:.1f}% phương sai)", fontsize=10)
+    ax.set_ylabel(f"PC2 ({pc2_pct:.1f}% phương sai)", fontsize=10)
+    ax.set_title(title, fontsize=12, fontweight="bold")
+    ax.grid(True, linestyle="--", alpha=0.35)
+    ax.legend(title="Lớp trang phục", bbox_to_anchor=(1.02, 1), loc="upper left", fontsize=8.5, markerscale=1.4)
+    fig.tight_layout()
+    return fig
+
+
+def plot_pca_reconstructions(
+    original_images: NDArray[np.floating] | NDArray[np.uint8],
+    reconstructions_by_k: dict[int, NDArray[np.float64]],
+    row_labels: list[str] | None = None,
+    title: str = "So sánh ảnh gốc và ảnh tái tạo PCA theo các mức k",
+) -> Figure:
+    """Plot original images alongside PCA reconstructions for multiple values of k."""
+    orig = np.asarray(original_images, dtype=np.float64)
+    if orig.ndim == 2:
+        orig = orig[None, :, :]
+    if orig.max() > 1.0:
+        orig = orig / 255.0
+
+    k_list = sorted(reconstructions_by_k.keys())
+    n_rows = orig.shape[0]
+    n_cols = 1 + len(k_list)
+
+    fig, axes = plt.subplots(n_rows, n_cols, figsize=(2.1 * n_cols, 2.2 * n_rows))
+    if n_rows == 1:
+        axes = np.atleast_2d(axes)
+
+    im = None
+    for row_idx in range(n_rows):
+        ax0 = axes[row_idx, 0]
+        im = ax0.imshow(orig[row_idx], cmap="gray", vmin=0.0, vmax=1.0)
+        if row_idx == 0:
+            ax0.set_title("Ảnh gốc", fontsize=9.5, fontweight="bold")
+        if row_labels is not None and row_idx < len(row_labels):
+            ax0.set_ylabel(row_labels[row_idx], fontsize=8.5, fontweight="bold")
+        ax0.set_xticks([])
+        ax0.set_yticks([])
+
+        for col_idx, k in enumerate(k_list, start=1):
+            rec_batch = reconstructions_by_k[k]
+            rec_img = rec_batch[row_idx] if rec_batch.ndim == 3 else rec_batch
+            ax = axes[row_idx, col_idx]
+            im = ax.imshow(rec_img, cmap="gray", vmin=0.0, vmax=1.0)
+            if row_idx == 0:
+                ax.set_title(f"k = {k}", fontsize=9.5, fontweight="bold")
+            ax.set_xticks([])
+            ax.set_yticks([])
+
+    if im is not None:
+        cbar = fig.colorbar(im, ax=axes.ravel().tolist(), shrink=0.85, pad=0.02)
+        cbar.set_label("Cường độ pixel chuẩn hóa [0, 1]", fontsize=8.5)
+
+    fig.suptitle(title, fontsize=12.5, fontweight="bold", y=0.995)
+    return fig
+
+
 __all__ = [
     "plot_centroid_distance_heatmap",
     "plot_class_pixel_stats_grid",
     "plot_correlation_heatmap",
     "plot_feature_boxplots",
     "plot_label_distribution",
+    "plot_pca_reconstructions",
+    "plot_pca_scatter",
+    "plot_pca_variance",
     "plot_pixel_histogram",
     "plot_sample_grid",
     "plot_transforms_grid",
