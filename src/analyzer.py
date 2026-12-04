@@ -59,3 +59,62 @@ class ImageAnalyzer:
     def present_labels(self) -> set[int]:
         """Return the set of unique integer labels present in the dataset."""
         return {int(label) for label in np.unique(self._dataset.labels)}
+
+    def validate_dataset(self) -> dict[str, object]:
+        """Audit sample alignment, class coverage, and basic image metadata."""
+        expected_labels = self._class_names.keys()
+        present = self.present_labels
+        unexpected = sorted(present - expected_labels)
+        missing = sorted(expected_labels - present)
+        images = self._dataset.images
+        labels = self._dataset.labels
+        aligned = len(images) == len(labels)
+
+        return {
+            "n_samples": self._dataset.n_samples,
+            "image_shape": self.image_shape,
+            "dtype": str(images.dtype),
+            "labels_aligned": aligned,
+            "present_labels": sorted(present),
+            "missing_labels": missing,
+            "unexpected_labels": unexpected,
+            "label_domain_valid": len(unexpected) == 0,
+            "all_classes_present": len(missing) == 0,
+            "pixel_min": int(images.min()) if len(images) > 0 else 0,
+            "pixel_max": int(images.max()) if len(images) > 0 else 0,
+            "is_valid": aligned and len(unexpected) == 0,
+        }
+
+    def label_counts(self) -> pd.DataFrame:
+        """Return sample counts and percentages grouped by label."""
+        labels_series = pd.Series(self._dataset.labels.astype(int), name="label")
+        counts = labels_series.value_counts().sort_index()
+        total = max(len(labels_series), 1)
+        rows = [
+            {
+                "label": int(label),
+                "class_name": self._class_names.get(int(label), f"Class {int(label)}"),
+                "count": int(count),
+                "percentage": float(count) * 100.0 / total,
+            }
+            for label, count in counts.items()
+        ]
+        return pd.DataFrame(rows)
+
+    def sample_images_per_class(
+        self,
+        samples_per_class: int = 1,
+        seed: int = 42,
+    ) -> dict[int, NDArray[np.uint8]]:
+        """Sample representative images per class using a fixed random seed."""
+        if samples_per_class < 1:
+            raise ValueError("samples_per_class must be at least 1")
+
+        rng = np.random.default_rng(seed)
+        sampled: dict[int, NDArray[np.uint8]] = {}
+        for label in sorted(self.present_labels):
+            class_images = self._dataset.filter_by_label(label)
+            count = min(samples_per_class, len(class_images))
+            indices = rng.choice(len(class_images), size=count, replace=False)
+            sampled[label] = class_images[np.sort(indices)]
+        return sampled
