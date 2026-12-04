@@ -194,7 +194,87 @@ def plot_correlation_heatmap(
     fig.tight_layout()
     return fig
 
+
+def plot_class_pixel_stats_grid(
+    mean_images: dict[int, NDArray[np.float64]],
+    std_images: dict[int, NDArray[np.float64]],
+    class_names: dict[int, str] | None = None,
+    title: str = "Ảnh trung bình (hàng trên) và ảnh độ lệch chuẩn pixel (hàng dưới) theo lớp",
+) -> Figure:
+    """Plot 28x28 class mean images and pixelwise std images side-by-side in two rows."""
+    names = CLASS_NAMES if class_names is None else class_names
+    labels = sorted(mean_images.keys())
+    n_cols = len(labels)
+
+    fig, axes = plt.subplots(2, n_cols, figsize=(1.9 * n_cols, 4.6))
+    if n_cols == 1:
+        axes = np.array([[axes[0]], [axes[1]]])
+
+    mean_vmax = max(float(img.max()) for img in mean_images.values()) if labels else 1.0
+    std_vmax = max(float(img.max()) for img in std_images.values()) if labels else 1.0
+
+    im_mean = None
+    im_std = None
+    for idx, label in enumerate(labels):
+        ax_m = axes[0, idx]
+        ax_s = axes[1, idx]
+        im_mean = ax_m.imshow(mean_images[label], cmap="gray", vmin=0.0, vmax=mean_vmax)
+        im_std = ax_s.imshow(std_images[label], cmap="magma", vmin=0.0, vmax=std_vmax)
+        ax_m.set_title(f"{label}: {names.get(label, f'Class {label}')}", fontsize=8.5, fontweight="bold")
+        ax_m.set_xticks([])
+        ax_m.set_yticks([])
+        ax_s.set_xticks([])
+        ax_s.set_yticks([])
+
+    axes[0, 0].set_ylabel("Ảnh trung bình\n(28×28 px)", fontsize=9, fontweight="bold")
+    axes[1, 0].set_ylabel("Độ lệch chuẩn\n(28×28 px)", fontsize=9, fontweight="bold")
+
+    unit_suffix = "[0, 1]" if mean_vmax <= 1.0 + 1e-6 else "(0–255)"
+    if im_mean is not None:
+        cbar_m = fig.colorbar(im_mean, ax=axes[0, :].tolist(), fraction=0.015, pad=0.01)
+        cbar_m.set_label(f"Trung bình {unit_suffix}", fontsize=8)
+    if im_std is not None:
+        cbar_s = fig.colorbar(im_std, ax=axes[1, :].tolist(), fraction=0.015, pad=0.01)
+        cbar_s.set_label(f"Độ lệch chuẩn {unit_suffix}", fontsize=8)
+
+    fig.suptitle(title, fontsize=12, fontweight="bold", y=0.99)
+    return fig
+
+
+def plot_centroid_distance_heatmap(
+    distance_df: pd.DataFrame,
+    title: str = "Khoảng cách Euclid giữa ảnh trung bình của 10 lớp",
+) -> Figure:
+    """Plot an annotated heatmap of pairwise Euclidean distances between class centroids."""
+    values = distance_df.to_numpy(dtype=np.float64)
+    names = distance_df.index.tolist()
+
+    fig, ax = plt.subplots(figsize=(8.6, 7.2))
+    im = ax.imshow(values, cmap="viridis_r")
+    cbar = fig.colorbar(im, ax=ax, fraction=0.046, pad=0.04)
+    cbar.set_label("Khoảng cách Euclid (đơn vị chuẩn hóa [0, 1])", fontsize=9)
+
+    ax.set_xticks(np.arange(len(names)))
+    ax.set_yticks(np.arange(len(names)))
+    ax.set_xticklabels(names, rotation=35, ha="right", fontsize=9)
+    ax.set_yticklabels(names, fontsize=9)
+    ax.set_xlabel("Lớp trang phục", fontsize=10)
+    ax.set_ylabel("Lớp trang phục", fontsize=10)
+    ax.set_title(title, fontsize=12, fontweight="bold")
+
+    threshold = values.max() * 0.5 if values.size else 0.0
+    for i in range(values.shape[0]):
+        for j in range(values.shape[1]):
+            text_color = "white" if values[i, j] < threshold else "black"
+            ax.text(j, i, f"{values[i, j]:.2f}", ha="center", va="center", color=text_color, fontsize=7.5)
+
+    fig.tight_layout()
+    return fig
+
+
 __all__ = [
+    "plot_centroid_distance_heatmap",
+    "plot_class_pixel_stats_grid",
     "plot_correlation_heatmap",
     "plot_feature_boxplots",
     "plot_label_distribution",
