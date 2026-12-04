@@ -86,7 +86,118 @@ def plot_label_distribution(
     fig.tight_layout()
     return fig
 
+
+def plot_pixel_histogram(
+    images: NDArray[np.uint8] | NDArray[np.floating],
+    normalized: bool = False,
+    bins: int = 32,
+    title: str = "Phân bố cường độ giá trị pixel toàn tập ảnh",
+) -> Figure:
+    """Plot a histogram of pixel intensity values."""
+    pixels = images.astype(np.float64)
+    if normalized and pixels.max() > 1.0:
+        pixels = pixels / 255.0
+    value_range = (0.0, 1.0) if normalized else (0.0, 255.0)
+    unit = "Cường độ pixel chuẩn hóa [0, 1]" if normalized else "Cường độ pixel (0–255)"
+
+    counts, edges = np.histogram(pixels.ravel(), bins=bins, range=value_range)
+    centers = 0.5 * (edges[:-1] + edges[1:])
+    widths = np.diff(edges) * 0.92
+    density_pct = counts * 100.0 / max(counts.sum(), 1)
+
+    fig, ax = plt.subplots(figsize=(9, 4.5))
+    ax.bar(centers, density_pct, width=widths, color="#3D85C6", edgecolor="#1C4587", alpha=0.85, label="Tỷ lệ pixel (%)")
+    ax.set_xlabel(unit, fontsize=10)
+    ax.set_ylabel("Tỷ lệ pixel (%)", fontsize=10)
+    ax.set_title(title, fontsize=12, fontweight="bold")
+    ax.grid(axis="y", linestyle="--", alpha=0.4)
+    ax.legend(loc="upper right")
+    fig.tight_layout()
+    return fig
+
+
+def plot_feature_boxplots(
+    features_df: pd.DataFrame,
+    title: str = "Phân bố và ngoại lai các đặc trưng ảnh theo từng lớp (Boxplot)",
+) -> Figure:
+    """Plot per-class boxplots for brightness mean, brightness std, and nonzero ratio."""
+    feature_meta = [
+        ("mean_brightness", "Độ sáng trung bình (0–255)"),
+        ("brightness_std", "Độ lệch chuẩn độ sáng (0–255)"),
+        ("nonzero_ratio", "Tỷ lệ pixel khác 0 (0–1)"),
+    ]
+    ordered_classes = (
+        features_df[["label", "class_name"]]
+        .drop_duplicates()
+        .sort_values("label")
+    )
+    class_labels = [f"{int(r.label)}: {r.class_name}" for r in ordered_classes.itertuples()]
+    label_ids = ordered_classes["label"].tolist()
+
+    fig, axes = plt.subplots(3, 1, figsize=(11, 10.5), sharex=True)
+    for ax, (col, ylabel) in zip(axes, feature_meta):
+        grouped_values = [
+            features_df.loc[features_df["label"] == lid, col].to_numpy()
+            for lid in label_ids
+        ]
+        bp = ax.boxplot(
+            grouped_values,
+            patch_artist=True,
+            flierprops={"marker": "o", "markersize": 2.5, "alpha": 0.35, "markerfacecolor": "#D95F02"},
+            medianprops={"color": "#111111", "linewidth": 1.5},
+        )
+        for patch in bp["boxes"]:
+            patch.set_facecolor("#7FB3D5")
+            patch.set_alpha(0.75)
+        ax.set_ylabel(ylabel, fontsize=9)
+        ax.grid(axis="y", linestyle="--", alpha=0.4)
+
+    axes[-1].set_xticks(np.arange(1, len(class_labels) + 1))
+    axes[-1].set_xticklabels(class_labels, rotation=30, ha="right", fontsize=9)
+    axes[-1].set_xlabel("Lớp trang phục", fontsize=10)
+    fig.suptitle(title, fontsize=13, fontweight="bold", y=0.995)
+    fig.tight_layout(rect=(0, 0, 1, 0.98))
+    return fig
+
+
+def plot_correlation_heatmap(
+    corr_df: pd.DataFrame,
+    title: str = "Ma trận tương quan Pearson giữa các đặc trưng ảnh",
+) -> Figure:
+    """Plot an annotated Pearson correlation heatmap."""
+    display_labels = {
+        "mean_brightness": "Độ sáng TB",
+        "brightness_std": "Độ lệch chuẩn",
+        "nonzero_ratio": "Tỷ lệ pixel > 0",
+    }
+    tick_names = [display_labels.get(col, col) for col in corr_df.columns]
+    values = corr_df.to_numpy(dtype=np.float64)
+
+    fig, ax = plt.subplots(figsize=(6.2, 5.2))
+    im = ax.imshow(values, cmap="coolwarm", vmin=-1.0, vmax=1.0)
+    cbar = fig.colorbar(im, ax=ax, fraction=0.046, pad=0.04)
+    cbar.set_label("Hệ số tương quan Pearson (r)", fontsize=9)
+
+    ax.set_xticks(np.arange(len(tick_names)))
+    ax.set_yticks(np.arange(len(tick_names)))
+    ax.set_xticklabels(tick_names, rotation=20, ha="right", fontsize=9)
+    ax.set_yticklabels(tick_names, fontsize=9)
+    ax.set_xlabel("Đặc trưng ảnh", fontsize=10)
+    ax.set_ylabel("Đặc trưng ảnh", fontsize=10)
+    ax.set_title(title, fontsize=12, fontweight="bold")
+
+    for i in range(values.shape[0]):
+        for j in range(values.shape[1]):
+            text_color = "white" if abs(values[i, j]) > 0.6 else "black"
+            ax.text(j, i, f"{values[i, j]:.2f}", ha="center", va="center", color=text_color, fontsize=10, fontweight="bold")
+
+    fig.tight_layout()
+    return fig
+
 __all__ = [
+    "plot_correlation_heatmap",
+    "plot_feature_boxplots",
     "plot_label_distribution",
+    "plot_pixel_histogram",
     "plot_sample_grid",
 ]
