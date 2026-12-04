@@ -325,3 +325,65 @@ class ImageAnalyzer:
                 )
         pairs_df = pd.DataFrame(pairs).sort_values("euclidean_distance", ascending=True)
         return pairs_df.head(top_n).reset_index(drop=True)
+
+    def eda_insights(self) -> dict[str, str]:
+        """Generate concise 1-2 sentence observations for Overview and EDA figures."""
+        counts_df = self.label_counts()
+        summary_df = self.class_summary()
+        corr_df = self.feature_correlations()
+        outliers_df = self.outlier_summary()
+        pairs_df = self.confusable_class_pairs(top_n=3, normalized=True)
+
+        min_count = int(counts_df["count"].min())
+        max_count = int(counts_df["count"].max())
+        balance_note = (
+            f"Mỗi lớp có đúng {min_count:,} mẫu, dữ liệu cân bằng hoàn toàn giữa {len(counts_df)} lớp."
+            if min_count == max_count
+            else f"Số mẫu giữa các lớp dao động từ {min_count:,} đến {max_count:,} mẫu."
+        )
+
+        brightest_row = summary_df.loc[summary_df["mean_brightness_avg"].idxmax()]
+        darkest_row = summary_df.loc[summary_df["mean_brightness_avg"].idxmin()]
+
+        zero_ratio = float(np.mean(self._dataset.images == 0) * 100.0)
+        bright_ratio = float(np.mean(self._dataset.images >= 200) * 100.0)
+
+        top_outlier = outliers_df.loc[outliers_df["outlier_percentage"].idxmax()]
+
+        corr_mb_nz = float(corr_df.loc["mean_brightness", "nonzero_ratio"])
+        corr_mb_std = float(corr_df.loc["mean_brightness", "brightness_std"])
+
+        top_pair = pairs_df.iloc[0]
+        second_pair = pairs_df.iloc[1] if len(pairs_df) > 1 else top_pair
+
+        return {
+            "sample_grid": (
+                f"Ảnh mẫu đại diện đủ {len(counts_df)} lớp trang phục với kích thước {self.image_shape[0]}×{self.image_shape[1]} "
+                "nền tối (giá trị 0) và vật thể sáng ở trung tâm. Các nhóm áo (T-shirt/top, Pullover, Coat, Shirt) có đường nét khá tương đồng."
+            ),
+            "label_distribution": (
+                f"{balance_note} Điều này giúp đánh giá độ chính xác (accuracy) không bị lệch bởi mất cân bằng lớp."
+            ),
+            "pixel_histogram": (
+                f"Có khoảng {zero_ratio:.1f}% pixel mang giá trị nền 0 (đen tuyệt đối), trong khi khoảng {bright_ratio:.1f}% pixel sáng mạnh (≥ 200). "
+                "Phân bố lệch mạnh về 0 phản ánh đặc trưng ảnh sản phẩm tách nền của Fashion-MNIST."
+            ),
+            "feature_boxplots": (
+                f"Lớp sáng nhất là {brightest_row['class_name']} (độ sáng TB {brightest_row['mean_brightness_avg']:.1f}) và tối nhất là "
+                f"{darkest_row['class_name']} ({darkest_row['mean_brightness_avg']:.1f}). "
+                f"Đặc trưng {top_outlier['feature']} có tỷ lệ ngoại lai cao nhất ({top_outlier['outlier_percentage']:.2f}%), được giữ nguyên khi đánh giá mô hình."
+            ),
+            "correlation_heatmap": (
+                f"Độ sáng trung bình và tỷ lệ pixel khác 0 tương quan dương mạnh (r = {corr_mb_nz:.2f}), còn với độ lệch chuẩn độ sáng có r = {corr_mb_std:.2f}. "
+                "Các trang phục phủ nhiều diện tích khung hình thường vừa sáng trung bình cao vừa có nhiều pixel khác 0."
+            ),
+            "class_pixel_stats": (
+                "Ảnh trung bình làm nổi rõ hình dáng đặc trưng của từng lớp như ống quần Trouser, quai Bag hay cổ giày Ankle boot. "
+                "Ảnh độ lệch chuẩn tập trung biên độ lớn ở viền ngoài và tay áo/quai túi, nơi hình dáng biến thiên nhiều nhất giữa các mẫu."
+            ),
+            "centroid_distance": (
+                f"Cặp lớp có ảnh trung bình gần nhau nhất là {top_pair['class_a']}–{top_pair['class_b']} "
+                f"(d = {top_pair['euclidean_distance']:.2f}), tiếp theo là {second_pair['class_a']}–{second_pair['class_b']} "
+                f"(d = {second_pair['euclidean_distance']:.2f}). Đây là các cặp lớp được dự đoán dễ bị phân loại nhầm nhất."
+            ),
+        }
