@@ -118,3 +118,65 @@ class ImageAnalyzer:
             indices = rng.choice(len(class_images), size=count, replace=False)
             sampled[label] = class_images[np.sort(indices)]
         return sampled
+
+    def image_features(self) -> pd.DataFrame:
+        """Compute per-image brightness, std, and nonzero ratio features as a DataFrame."""
+        if self._features_cache is not None:
+            return self._features_cache.copy()
+
+        images = self._dataset.images.astype(np.float64)
+        height, width = self.image_shape
+        mean_brightness = images.mean(axis=(1, 2))
+        brightness_std = images.std(axis=(1, 2))
+        nonzero_ratio = np.count_nonzero(self._dataset.images, axis=(1, 2)) / float(height * width)
+
+        label_map_df = pd.DataFrame(
+            [
+                {"label": label, "class_name": name}
+                for label, name in sorted(self._class_names.items())
+            ]
+        )
+        raw_df = pd.DataFrame(
+            {
+                "label": self._dataset.labels.astype(int),
+                "mean_brightness": mean_brightness,
+                "brightness_std": brightness_std,
+                "nonzero_ratio": nonzero_ratio,
+            }
+        )
+        merged = raw_df.merge(label_map_df, on="label", how="left")
+        merged = merged[["label", "class_name", *NUMERIC_FEATURE_COLUMNS]]
+        self._features_cache = merged
+        return merged.copy()
+
+    def missing_value_report(self, features_df: pd.DataFrame | None = None) -> pd.DataFrame:
+        """Check missing values across columns in the feature DataFrame using Pandas."""
+        df = self.image_features() if features_df is None else features_df
+        total = max(len(df), 1)
+        missing_counts = df.isna().sum()
+        return pd.DataFrame(
+            {
+                "column": missing_counts.index.tolist(),
+                "missing_count": missing_counts.values.astype(int),
+                "missing_percentage": (missing_counts.values.astype(float) * 100.0) / total,
+            }
+        )
+
+    def class_summary(self, features_df: pd.DataFrame | None = None) -> pd.DataFrame:
+        """Group image features by class and aggregate descriptive statistics."""
+        df = self.image_features() if features_df is None else features_df
+        grouped = (
+            df.groupby(["label", "class_name"], as_index=False)
+            .agg(
+                sample_count=("label", "count"),
+                mean_brightness_avg=("mean_brightness", "mean"),
+                mean_brightness_std=("mean_brightness", "std"),
+                brightness_std_avg=("brightness_std", "mean"),
+                brightness_std_std=("brightness_std", "std"),
+                nonzero_ratio_avg=("nonzero_ratio", "mean"),
+                nonzero_ratio_std=("nonzero_ratio", "std"),
+            )
+            .sort_values("label")
+            .reset_index(drop=True)
+        )
+        return grouped
