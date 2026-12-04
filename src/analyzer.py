@@ -180,3 +180,73 @@ class ImageAnalyzer:
             .reset_index(drop=True)
         )
         return grouped
+
+    def feature_correlations(self, features_df: pd.DataFrame | None = None) -> pd.DataFrame:
+        """Compute the Pearson correlation matrix between numeric image features."""
+        df = self.image_features() if features_df is None else features_df
+        return df[NUMERIC_FEATURE_COLUMNS].corr(method="pearson")
+
+    def outlier_summary(
+        self,
+        features_df: pd.DataFrame | None = None,
+        iqr_factor: float = 1.5,
+    ) -> pd.DataFrame:
+        """Identify IQR-based outliers per numeric feature without mutating the dataset."""
+        df = self.image_features() if features_df is None else features_df
+        rows: list[dict[str, object]] = []
+        total = max(len(df), 1)
+        for col in NUMERIC_FEATURE_COLUMNS:
+            series = df[col]
+            q1 = float(series.quantile(0.25))
+            q3 = float(series.quantile(0.75))
+            iqr = q3 - q1
+            lower = q1 - iqr_factor * iqr
+            upper = q3 + iqr_factor * iqr
+            mask = (series < lower) | (series > upper)
+            outlier_count = int(mask.sum())
+            rows.append(
+                {
+                    "feature": col,
+                    "q1": q1,
+                    "q3": q3,
+                    "iqr": iqr,
+                    "lower_bound": lower,
+                    "upper_bound": upper,
+                    "outlier_count": outlier_count,
+                    "outlier_percentage": outlier_count * 100.0 / total,
+                    "min_value": float(series.min()),
+                    "max_value": float(series.max()),
+                }
+            )
+        return pd.DataFrame(rows)
+
+    def outlier_examples(
+        self,
+        feature: str = "mean_brightness",
+        top_n: int = 5,
+        iqr_factor: float = 1.5,
+    ) -> pd.DataFrame:
+        """Return the most extreme outlier rows for a given feature."""
+        if feature not in NUMERIC_FEATURE_COLUMNS:
+            raise ValueError(f"Unknown feature {feature!r}; expected one of {NUMERIC_FEATURE_COLUMNS}")
+        df = self.image_features()
+        series = df[feature]
+        q1 = float(series.quantile(0.25))
+        q3 = float(series.quantile(0.75))
+        iqr = q3 - q1
+        lower = q1 - iqr_factor * iqr
+        upper = q3 + iqr_factor * iqr
+        outliers = df[(series < lower) | (series > upper)].copy()
+        if outliers.empty:
+            return outliers.assign(sample_index=pd.Series(dtype=int), distance_from_bound=pd.Series(dtype=float))
+        outliers["sample_index"] = outliers.index.astype(int)
+        outliers["distance_from_bound"] = np.where(
+            outliers[feature] < lower,
+            lower - outliers[feature],
+            outliers[feature] - upper,
+        )
+        return (
+            outliers.sort_values("distance_from_bound", ascending=False)
+            .head(top_n)
+            .reset_index(drop=True)
+        )
