@@ -288,3 +288,40 @@ class ImageAnalyzer:
         """Return a dict mapping each class label to its pixelwise std 28x28 image."""
         _, stds, labels = self.class_pixel_stats(normalized=normalized)
         return {label: stds[idx] for idx, label in enumerate(labels)}
+
+    def centroid_distance_matrix(self, normalized: bool = True) -> pd.DataFrame:
+        """Compute pairwise Euclidean distances between class mean images."""
+        means, _, labels = self.class_pixel_stats(normalized=normalized)
+        flat = means.reshape(len(labels), -1)
+        diff = flat[:, None, :] - flat[None, :, :]
+        distances = np.linalg.norm(diff, axis=2)
+        names = [self._class_names.get(label, f"Class {label}") for label in labels]
+        return pd.DataFrame(distances, index=names, columns=names)
+
+    def confusable_class_pairs(
+        self,
+        top_n: int = 5,
+        normalized: bool = True,
+    ) -> pd.DataFrame:
+        """Return the closest distinct class pairs ranked by Euclidean centroid distance."""
+        means, _, labels = self.class_pixel_stats(normalized=normalized)
+        flat = means.reshape(len(labels), -1)
+        diff = flat[:, None, :] - flat[None, :, :]
+        distances = np.linalg.norm(diff, axis=2)
+
+        pairs: list[dict[str, object]] = []
+        for i in range(len(labels)):
+            for j in range(i + 1, len(labels)):
+                label_a = labels[i]
+                label_b = labels[j]
+                pairs.append(
+                    {
+                        "label_a": label_a,
+                        "class_a": self._class_names.get(label_a, f"Class {label_a}"),
+                        "label_b": label_b,
+                        "class_b": self._class_names.get(label_b, f"Class {label_b}"),
+                        "euclidean_distance": float(distances[i, j]),
+                    }
+                )
+        pairs_df = pd.DataFrame(pairs).sort_values("euclidean_distance", ascending=True)
+        return pairs_df.head(top_n).reset_index(drop=True)
