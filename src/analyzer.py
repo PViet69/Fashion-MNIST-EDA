@@ -250,3 +250,41 @@ class ImageAnalyzer:
             .head(top_n)
             .reset_index(drop=True)
         )
+
+    def pixel_histogram(
+        self,
+        bins: int = 32,
+        normalized: bool = False,
+    ) -> tuple[NDArray[np.int64], NDArray[np.float64]]:
+        """Compute histogram counts and bin edges over all pixel values."""
+        pixels = self._dataset.images.astype(np.float64)
+        value_range = (0.0, 1.0) if normalized else (0.0, 255.0)
+        if normalized:
+            pixels = pixels / 255.0
+        counts, edges = np.histogram(pixels.ravel(), bins=bins, range=value_range)
+        return counts.astype(np.int64), edges.astype(np.float64)
+
+    def class_pixel_stats(
+        self,
+        normalized: bool = False,
+    ) -> tuple[NDArray[np.float64], NDArray[np.float64], list[int]]:
+        """Compute per-class mean and std 28x28 images in sorted label order."""
+        labels = sorted(self.present_labels)
+        scale = 255.0 if normalized else 1.0
+        mean_list: list[NDArray[np.float64]] = []
+        std_list: list[NDArray[np.float64]] = []
+        for label in labels:
+            class_imgs = self._dataset.filter_by_label(label).astype(np.float64) / scale
+            mean_list.append(class_imgs.mean(axis=0))
+            std_list.append(class_imgs.std(axis=0))
+        return np.stack(mean_list, axis=0), np.stack(std_list, axis=0), labels
+
+    def class_mean_images(self, normalized: bool = False) -> dict[int, NDArray[np.float64]]:
+        """Return a dict mapping each class label to its mean 28x28 image."""
+        means, _, labels = self.class_pixel_stats(normalized=normalized)
+        return {label: means[idx] for idx, label in enumerate(labels)}
+
+    def class_std_images(self, normalized: bool = False) -> dict[int, NDArray[np.float64]]:
+        """Return a dict mapping each class label to its pixelwise std 28x28 image."""
+        _, stds, labels = self.class_pixel_stats(normalized=normalized)
+        return {label: stds[idx] for idx, label in enumerate(labels)}
