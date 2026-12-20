@@ -21,6 +21,7 @@ CLASS_NAMES: dict[int, str] = {
     9: "Ankle boot",
 }
 
+EXPECTED_LABELS: set[int] = set(CLASS_NAMES)
 NUMERIC_FEATURE_COLUMNS: list[str] = [
     "mean_brightness",
     "brightness_std",
