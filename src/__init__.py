@@ -1,7 +1,6 @@
 """Read and analyze Fashion-MNIST data."""
 
 from .analyzer import CLASS_NAMES, EXPECTED_LABELS, ImageAnalyzer
-from .analyzer import CLASS_NAMES, ImageAnalyzer
 from .data_loader import IDXFormatError, IDXReader
 from .dataset import ImageDataset
 from .transforms import (

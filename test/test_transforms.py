@@ -3,11 +3,15 @@
 from __future__ import annotations
 
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.figure import Figure
 
+from src.dataset import ImageDataset
+from src.transform_train import export_transforms
 from src.transforms import (
     add_gaussian_noise,
     apply_all_transforms,
@@ -77,6 +81,41 @@ class TestImageTransforms(unittest.TestCase):
 
         commentary = transform_insights("Ankle boot")
         self.assertIn("Ankle boot", commentary)
+
+    def test_export_preserves_image_order_and_seed_across_batches(self) -> None:
+        images = np.stack([self.image, self.image.T, self.image, self.image, 255 - self.image])
+        labels = np.array([7, 2, 9, 1, 4], dtype=np.uint8)
+        dataset = ImageDataset(images, labels)
+        expected = {
+            "normalized": normalize_image,
+            "flipped": flip_horizontal,
+            "rotated": rotate_90,
+            "cropped": crop_image,
+            "noisy": add_gaussian_noise,
+            "blurred": blur_image,
+        }
+
+        with TemporaryDirectory() as directory:
+            first = Path(directory) / "first"
+            second = Path(directory) / "second"
+            export_transforms(dataset, first, batch_size=2)
+            export_transforms(dataset, second, batch_size=4)
+
+            np.testing.assert_array_equal(np.load(first / "labels.npy"), labels)
+            self.assertEqual(
+                {path.stem for path in first.glob("*.npy")}, {*expected, "labels"}
+            )
+            for name, transform in expected.items():
+                with self.subTest(transform=name):
+                    result = np.load(first / f"{name}.npy")
+                    self.assertEqual(result.dtype, np.float32)
+                    np.testing.assert_array_equal(result, np.load(second / f"{name}.npy"))
+                    np.testing.assert_allclose(result, transform(images), atol=1e-7)
+            noisy = np.load(first / "noisy.npy")
+            self.assertFalse(np.array_equal(noisy[2], noisy[3]))
+            with self.assertRaises(FileExistsError):
+                export_transforms(dataset, first)
+            np.testing.assert_array_equal(np.load(first / "labels.npy"), labels)
 
 
 if __name__ == "__main__":

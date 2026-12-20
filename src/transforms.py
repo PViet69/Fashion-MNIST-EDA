@@ -51,9 +51,9 @@ def crop_image(
 def add_gaussian_noise(
     image: NDArray[np.uint8] | NDArray[np.floating],
     sigma: float = 0.15,
-    seed: int = 42,
+    seed: int | np.random.Generator = 42,
 ) -> NDArray[np.float64]:
-    """Add reproducible Gaussian noise with a fixed seed and clip to [0, 1]."""
+    """Add Gaussian noise using a seed or a generator shared across batches."""
     if sigma < 0:
         raise ValueError("sigma must be non-negative")
     arr = normalize_image(image)
@@ -80,11 +80,11 @@ def convolve2d_numpy(
     kernel: NDArray[np.floating],
     pad_mode: str = "edge",
 ) -> NDArray[np.float64]:
-    """Apply a 2D spatial convolution implemented purely with NumPy array ops."""
+    """Apply spatial convolution to one image or a batch using NumPy."""
     arr = np.asarray(image, dtype=np.float64)
     ker = np.asarray(kernel, dtype=np.float64)
-    if arr.ndim != 2:
-        raise ValueError(f"Expected a 2D image, got shape {arr.shape}")
+    if arr.ndim not in (2, 3):
+        raise ValueError(f"Expected a 2D image or a batch of images, got shape {arr.shape}")
     if ker.ndim != 2 or ker.shape[0] % 2 == 0 or ker.shape[1] % 2 == 0:
         raise ValueError(f"Expected an odd-sized 2D kernel, got shape {ker.shape}")
 
@@ -92,9 +92,10 @@ def convolve2d_numpy(
     pad_h, pad_w = kh // 2, kw // 2
     # Flip kernel for true mathematical convolution (symmetric kernels are identical)
     flipped_kernel = ker[::-1, ::-1]
-    padded = np.pad(arr, ((pad_h, pad_h), (pad_w, pad_w)), mode=pad_mode)
-    windows = np.lib.stride_tricks.sliding_window_view(padded, (kh, kw))
-    return np.tensordot(windows, flipped_kernel, axes=([2, 3], [0, 1]))
+    padding = ((0, 0),) * (arr.ndim - 2) + ((pad_h, pad_h), (pad_w, pad_w))
+    padded = np.pad(arr, padding, mode=pad_mode)
+    windows = np.lib.stride_tricks.sliding_window_view(padded, (kh, kw), axis=(-2, -1))
+    return np.einsum("...ij,ij->...", windows, flipped_kernel)
 
 
 def blur_image(
@@ -102,7 +103,7 @@ def blur_image(
     kernel_size: int = 3,
     sigma: float = 1.0,
 ) -> NDArray[np.float64]:
-    """Blur a 2D image using a custom NumPy 2D convolution with a Gaussian kernel."""
+    """Blur an image or a batch with a custom NumPy Gaussian convolution."""
     arr = normalize_image(image)
     kernel = gaussian_kernel(size=kernel_size, sigma=sigma)
     blurred = convolve2d_numpy(arr, kernel, pad_mode="edge")
