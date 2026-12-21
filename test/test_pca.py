@@ -78,6 +78,24 @@ class TestPCAModel(unittest.TestCase):
             {"pca_variance", "pca_scatter", "pca_reconstruction"},
         )
 
+    def test_batched_fit_matches_direct_svd(self) -> None:
+        images = self.train_images[:, :6, :7]
+        sizes = (13, 24, 23)
+        batches = np.split(images, np.cumsum(sizes)[:-1])
+        direct = PCAModel().fit(images)
+        batched = PCAModel().fit_batches(iter(batches))
+
+        self.assertEqual(batched.n_samples_fitted, len(images))
+        np.testing.assert_allclose(batched.mean_vector, direct.mean_vector, atol=1e-14)
+        np.testing.assert_allclose(
+            batched.explained_variance_ratio, direct.explained_variance_ratio, atol=1e-12
+        )
+        np.testing.assert_allclose(
+            batched.reconstruct(images, n_components=5, clip=False),
+            direct.reconstruct(images, n_components=5, clip=False),
+            atol=1e-12,
+        )
+
     def test_pca_on_real_fashion_mnist_subset(self) -> None:
         data_dir = Path(__file__).resolve().parents[1] / "data"
         if not (data_dir / "train-images.gz").exists():

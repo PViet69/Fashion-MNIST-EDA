@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
+
 import numpy as np
 from numpy.typing import NDArray
 
@@ -71,6 +73,11 @@ class PCAModel:
     def n_components_available(self) -> int:
         return int(self.components.shape[0])
 
+    @property
+    def n_samples_fitted(self) -> int:
+        self._require_fitted()
+        return self._n_samples_fitted
+
     def _require_fitted(self) -> None:
         if not self.is_fitted:
             raise RuntimeError("PCAModel must be fitted before calling this method.")
@@ -99,7 +106,54 @@ class PCAModel:
         mean_vec = matrix.mean(axis=0)
         centered = matrix - mean_vec
         _, singular_values, vt = np.linalg.svd(centered, full_matrices=False)
+        return self._store_fit(mean_vec, shape, n_samples, singular_values, vt)
 
+    def fit_batches(
+        self,
+        batches: Iterable[NDArray[np.uint8] | NDArray[np.floating]],
+    ) -> PCAModel:
+        """Fit PCA via SVD of the centered scatter matrix accumulated by batch."""
+        n_samples = 0
+        shape = None
+        for images in batches:
+            matrix, batch_shape, _ = self._prepare_matrix(images)
+            count = len(matrix)
+            if not count:
+                continue
+            if shape is not None and batch_shape != shape:
+                raise ValueError(f"Expected image shape {shape}, got {batch_shape}")
+            batch_mean = matrix.mean(axis=0)
+            centered = matrix - batch_mean
+            batch_scatter = centered.T @ centered
+            if shape is None:
+                shape = batch_shape
+                mean_vec = batch_mean
+                scatter = batch_scatter
+            else:
+                # Shift both batches to the combined mean without retaining their rows.
+                delta = batch_mean - mean_vec
+                total = n_samples + count
+                scatter += batch_scatter + (n_samples * count / total) * np.outer(delta, delta)
+                mean_vec += delta * (count / total)
+            n_samples += count
+
+        if shape is None or n_samples < 2:
+            raise ValueError("PCA requires at least 2 samples to fit.")
+        _, squared_singular_values, vt = np.linalg.svd(scatter, full_matrices=False)
+        # The singular values of X.T @ X are the squared singular values of X.
+        limit = min(n_samples, len(squared_singular_values))
+        return self._store_fit(
+            mean_vec, shape, n_samples, np.sqrt(squared_singular_values[:limit]), vt[:limit]
+        )
+
+    def _store_fit(
+        self,
+        mean_vec: NDArray[np.float64],
+        shape: tuple[int, int],
+        n_samples: int,
+        singular_values: NDArray[np.float64],
+        vt: NDArray[np.float64],
+    ) -> PCAModel:
         sq_singular = singular_values**2
         total_sq = float(sq_singular.sum())
         explained_variance = sq_singular / float(n_samples - 1)
