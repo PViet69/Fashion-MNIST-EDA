@@ -3,6 +3,7 @@
 from .analyzer import CLASS_NAMES, EXPECTED_LABELS, ImageAnalyzer
 from .data_loader import IDXFormatError, IDXReader
 from .dataset import ImageDataset
+from .pca import PCAModel
 from .transforms import (
     add_gaussian_noise,
     apply_all_transforms,
@@ -21,6 +22,9 @@ from .visualizer import (
     plot_correlation_heatmap,
     plot_feature_boxplots,
     plot_label_distribution,
+    plot_pca_reconstructions,
+    plot_pca_scatter,
+    plot_pca_variance,
     plot_pixel_histogram,
     plot_sample_grid,
     plot_transforms_grid,
@@ -33,6 +37,7 @@ __all__ = [
     "IDXReader",
     "ImageAnalyzer",
     "ImageDataset",
+    "PCAModel",
     "add_gaussian_noise",
     "apply_all_transforms",
     "blur_image",
@@ -46,6 +51,9 @@ __all__ = [
     "plot_correlation_heatmap",
     "plot_feature_boxplots",
     "plot_label_distribution",
+    "plot_pca_reconstructions",
+    "plot_pca_scatter",
+    "plot_pca_variance",
     "plot_pixel_histogram",
     "plot_sample_grid",
     "plot_transforms_grid",
